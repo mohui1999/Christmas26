@@ -217,7 +217,7 @@
     var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || window.matchMedia('(max-width: 900px)').matches;
     var still = q.has('still'); // 移动端/微信默认直进轻量 3D；?still 手动看静帧
     document.documentElement.classList.add(still ? 'still-mode' : 'full3d-mode');
-    var src = (still ? './still.js' : './main.js') + '?v=20261123q';
+    var src = (still ? './still.js' : './main.js') + '?v=20261129a';
     var s = document.createElement('script');
     s.type = 'module';
     s.src = src;

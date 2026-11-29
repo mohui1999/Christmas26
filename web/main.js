@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { initTreeFx, updateTreeFx } from './tree_fx.js?v=20261123n';
 import { initSceneFx, updateSceneFx } from './scene_fx.js?v=20261123n';
-import { initInteriors } from './interiors.js?v=20261123n';
+import { initInteriors } from './interiors.js?v=20261129a';
+import { clampWalkPosition, pullCamera, easeCameraDistance } from './walk.js?v=20261129a';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1046,26 +1047,10 @@ gltfLoader.load(LITE ? './models/christmas_town_lite.glb' : './models/christmas_
 });
 
 // ---------------------------------------------------------------- walk mode
-const WALK_MIN_R = 5.0;
-const WALK_MAX_R = 20.0;
-const walkBoxes = [
-  { x: 15.2, z: -14.6, hx: 5.1, hz: 4.9 },   // chapel
-  { x: -4.4, z: -14.6, hx: 4.5, hz: 4.1 },   // mini market
-  { x: 5.0, z: -15.3, hx: 4.4, hz: 4.1 },    // bakery
-  { x: -15.3, z: -8.0, hx: 5.3, hz: 5.1 },   // coffee
-  { x: 17.8, z: -4.0, hx: 5.5, hz: 5.5 },    // pizzeria
-  { x: 18.4, z: 4.5, hx: 5.2, hz: 5.2 },     // cake shop
-  { x: -20.3, z: 1.5, hx: 5.4, hz: 5.4 },    // fruit shop
-];
-const walkObstacles = [
-  { x: -9.2, z: 7.2, r: 0.6 }, { x: 9.4, z: 6.5, r: 0.6 },
-  { x: -7.8, z: -8.6, r: 0.6 }, { x: 8.2, z: -9.2, r: 0.6 },
-  { x: -5.8, z: 8.6, r: 1.35 }, { x: 6.4, z: 8.0, r: 1.35 },
-  { x: -10.5, z: -3.0, r: 1.35 }, { x: 10.0, z: -3.8, r: 1.35 },
-  { x: -11.2, z: 4.6, r: 0.55 },
-  { x: -13.6, z: -2.5, r: 0.85 },
-  { x: -11.5, z: 11.5, r: 2.1 },
-];
+// Unoccluded orbit pose. Occlusion pulls the rendered camera in, then the
+// next frame restores this pose so OrbitControls keeps the chosen distance.
+let walkCamHold = null;
+let shownCamDist = null;
 let interiors = null;
 let insideShop = null;
 let outsideWalk = null;
@@ -1117,6 +1102,8 @@ function placeWalkCamera() {
   walkCamera.position.copy(target).add(back).add(new THREE.Vector3(0, up, 0));
   walkControls.target.copy(target);
   walkControls.update();
+  walkCamHold = null;
+  shownCamDist = null;
 }
 
 function enterWalk() {
@@ -1404,44 +1391,9 @@ function updateWalk(dt, t) {
 
   const old = wanderer.position.clone();
   const next = old.clone().addScaledVector(walkState.vel, dt);
-  if (insideShop) {
-    interiors.collide(next);
-  } else {
-    let r = Math.hypot(next.x, next.z);
-    if (r < WALK_MIN_R) {
-      const s = WALK_MIN_R / Math.max(r, 0.001);
-      next.x *= s; next.z *= s;
-    } else if (r > WALK_MAX_R) {
-      const s = WALK_MAX_R / r;
-      next.x *= s; next.z *= s;
-    }
-    for (const o of walkObstacles) {
-      const dx = next.x - o.x;
-      const dz = next.z - o.z;
-      const d = Math.hypot(dx, dz);
-      if (d < o.r) {
-        const nx = d > 0.0001 ? dx / d : 0;
-        const nz = d > 0.0001 ? dz / d : 1;
-        next.x = o.x + nx * o.r;
-        next.z = o.z + nz * o.r;
-      }
-    }
-    for (const b of walkBoxes) {
-      const dx = next.x - b.x;
-      const dz = next.z - b.z;
-      if (Math.abs(dx) < b.hx && Math.abs(dz) < b.hz) {
-        const px = b.hx - Math.abs(dx);
-        const pz = b.hz - Math.abs(dz);
-        if (px < pz) next.x = b.x + Math.sign(dx || 1) * (b.hx + 0.05);
-        else next.z = b.z + Math.sign(dz || 1) * (b.hz + 0.05);
-      }
-    }
-    r = Math.hypot(next.x, next.z);
-    if (r > WALK_MAX_R) {
-      const s = WALK_MAX_R / r;
-      next.x *= s; next.z *= s;
-    }
-  }
+  const inRoom = insideShop && interiors && interiors.active;
+  if (inRoom) interiors.collide(next);
+  else clampWalkPosition(next);
 
   wanderer.position.x = next.x;
   wanderer.position.z = next.z;
@@ -1521,14 +1473,34 @@ renderer.setAnimationLoop(() => {
   }
 
   if (walkState.mode === 'walk') {
+    const inRoom = insideShop && interiors && interiors.active;
+    if (!inRoom && walkCamHold) {
+      walkCamera.position.copy(walkCamHold);
+      walkCamHold = null;
+    }
     updateWalk(dt, t);
     updateShopUi();
     walkControls.update();
-    if (insideShop && interiors && interiors.active) {
+    if (inRoom) {
       const b = interiors.active.bounds;
       walkCamera.position.x = Math.min(b.maxX + 0.1, Math.max(b.minX - 0.1, walkCamera.position.x));
       walkCamera.position.z = Math.min(b.maxZ + 0.25, Math.max(b.minZ - 0.1, walkCamera.position.z));
       walkCamera.position.y = Math.min(GROUND_Y + 3.85, walkCamera.position.y);
+      shownCamDist = null;
+    } else {
+      walkCamHold = walkCamera.position.clone();
+      const pivot = new THREE.Vector3(wanderer.position.x, GROUND_Y + 1.05, wanderer.position.z);
+      const desired = walkCamera.position.clone();
+      const resolved = pullCamera(pivot, desired, GROUND_Y);
+      const desiredDist = pivot.distanceTo(desired);
+      const resolvedDist = pivot.distanceTo(resolved);
+      shownCamDist = easeCameraDistance(shownCamDist, resolvedDist, desiredDist, dt);
+      const tCam = desiredDist > 1e-4 ? Math.min(1, shownCamDist / desiredDist) : 1;
+      walkCamera.position.set(
+        pivot.x + (desired.x - pivot.x) * tCam,
+        pivot.y + (desired.y - pivot.y) * tCam,
+        pivot.z + (desired.z - pivot.z) * tCam
+      );
     }
     if (walkCamera.position.y < GROUND_Y + 0.55) {
       walkCamera.position.y = GROUND_Y + 0.55;
