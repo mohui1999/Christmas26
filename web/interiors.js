@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHOP_APPROACH } from './walk.js?v=20261129a';
+import { SHOP_APPROACH } from './walk.js?v=20261130a';
 
 const ROOM_W = 10;
 const ROOM_D = 8;

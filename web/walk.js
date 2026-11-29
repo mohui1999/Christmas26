@@ -187,7 +187,7 @@ function prismHit(ox, oy, oz, dx, dy, dz, box, extra, y0, y1) {
   return Math.max(0, tmin);
 }
 
-function treeRadius(y, groundY) {
+export function treeRadius(y, groundY) {
   const yBase = groundY + 0.15;
   const yTop = groundY + 14.5;
   if (y < yBase || y > yTop) return 0;
@@ -200,37 +200,30 @@ function insideTree(x, y, z, groundY) {
   return radial < treeRadius(y, groundY);
 }
 
+// First t in [0, 1] where the ray enters the same tapered surface that
+// treeRadius()/insideTree() use. The mesh tapers as (1-t)^0.82, not linearly,
+// so a linear cone is too thin and lets the camera clip into the crown.
 function coneHits(ox, oy, oz, dx, dy, dz, groundY) {
-  const yBase = groundY + 0.15;
-  const yTop = groundY + 14.5;
-  const H = yTop - yBase;
-  const Rb = 4.75 + CAMERA_R;
-  const tip = 0.12;
-  const kx = ox - TREE_X;
-  const kz = oz;
-  const slope = (Rb - tip) / H;
-  const S = slope * dy;
-  const C = tip + slope * (yTop - oy);
-  const A = dx * dx + dz * dz - S * S;
-  const B = 2 * (kx * dx + kz * dz + C * S);
-  const Cq = kx * kx + kz * kz - C * C;
-  const roots = [];
-  if (Math.abs(A) < 1e-8) {
-    if (Math.abs(B) > 1e-8) roots.push(-Cq / B);
-  } else {
-    const disc = B * B - 4 * A * Cq;
-    if (disc < 0) return null;
-    const s = Math.sqrt(disc);
-    roots.push((-B - s) / (2 * A), (-B + s) / (2 * A));
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-6) return null;
+  if (insideTree(ox, oy, oz, groundY)) return 0;
+  const steps = Math.max(8, Math.ceil(dist / 0.08));
+  let prevT = 0;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (insideTree(ox + dx * t, oy + dy * t, oz + dz * t, groundY)) {
+      let lo = prevT;
+      let hi = t;
+      for (let k = 0; k < 14; k++) {
+        const mid = (lo + hi) * 0.5;
+        if (insideTree(ox + dx * mid, oy + dy * mid, oz + dz * mid, groundY)) hi = mid;
+        else lo = mid;
+      }
+      return hi;
+    }
+    prevT = t;
   }
-  let best = null;
-  for (const t of roots) {
-    if (t < 0 || t > 1) continue;
-    const y = oy + t * dy;
-    if (y < yBase - 0.05 || y > yTop + 0.05) continue;
-    if (best === null || t < best) best = t;
-  }
-  return best;
+  return null;
 }
 
 // Earliest t in (0, 1] where the camera sphere would enter a wall, roof, or the tree.

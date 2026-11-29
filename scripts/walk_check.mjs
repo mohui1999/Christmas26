@@ -2,7 +2,7 @@
 // Run: node scripts/walk_check.mjs
 import {
   PLAYER_R, CAMERA_R, WALK_MIN_R, SHOP_APPROACH, walkBoxes,
-  clampWalkPosition, outerLimit, pullCamera, easeCameraDistance, cameraHitT,
+  clampWalkPosition, outerLimit, pullCamera, easeCameraDistance, cameraHitT, treeRadius,
 } from '../web/walk.js';
 
 const GROUND_Y = 1.885;
@@ -248,7 +248,9 @@ const treePivot = { x: 0.2, y: GROUND_Y + 1.2, z: 8.2 };
 const treeDesired = { x: 0.2, y: GROUND_Y + 2.4, z: 8.2 - 8.4 };
 const treeCam = pullCamera(treePivot, treeDesired, GROUND_Y);
 const treeR = Math.hypot(treeCam.x - 0.281, treeCam.z);
-check('camera does not enter the tree core', treeR > 2.2, 'r ' + treeR.toFixed(2) + ' z ' + treeCam.z.toFixed(2));
+const treeSurface = treeRadius(treeCam.y, GROUND_Y);
+check('camera stays outside the tapered tree surface', treeR >= treeSurface - 0.02,
+  'r ' + treeR.toFixed(3) + ' surface ' + treeSurface.toFixed(3) + ' z ' + treeCam.z.toFixed(2));
 check('tree occlusion pulls the camera in', Math.hypot(treeCam.x - treeDesired.x, treeCam.z - treeDesired.z) > 1);
 
 function insideBuilding(x, z, extra = 0) {
@@ -294,6 +296,27 @@ for (let i = 0; i < 36; i++) {
   if (wall || core < 1.5) { loopBad = wall || ('tree ' + core.toFixed(2)); break; }
 }
 check('loop around the tree keeps the camera out of walls and the trunk', !loopBad, loopBad || '');
+
+// The camera ray crosses the tree here. It must stop at the real (1-t)^0.82
+// crown surface, not at the thinner linear cone the old code used.
+let crownBad = null;
+for (let i = 0; i < 72 && !crownBad; i++) {
+  const a = i / 72 * Math.PI * 2;
+  const dx = Math.cos(a), dz = Math.sin(a);
+  const pivot = { x: 0.281 + dx * 8.5, y: GROUND_Y + 1.2, z: dz * 8.5 };
+  if (insideBuilding(pivot.x, pivot.z, PLAYER_R)) continue;
+  for (const rise of [0.6, 2.0, 3.6, 5.2]) {
+    const desired = { x: 0.281 - dx * 7.5, y: GROUND_Y + rise, z: -dz * 7.5 };
+    const cam = pullCamera(pivot, desired, GROUND_Y);
+    const r = Math.hypot(cam.x - 0.281, cam.z);
+    const surface = treeRadius(cam.y, GROUND_Y);
+    if (surface > 0 && r < surface - 0.02) {
+      crownBad = 'angle ' + i + ' rise ' + rise + ' r ' + r.toFixed(3) + ' surface ' + surface.toFixed(3);
+      break;
+    }
+  }
+}
+check('crown occlusion follows the real taper at all heights', !crownBad, crownBad || '');
 
 // A view that should stay long: from the spawn, looking south, camera behind (further south).
 const openPivot = { x: 0, y: GROUND_Y + 1.1, z: 12 };
