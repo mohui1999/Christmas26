@@ -13,8 +13,21 @@ A blue-hour miniature world built entirely in code: Python drives Blender to pro
 - **Zero external assets** — all 159 materials are procedural PBR nodes, not a single texture; every run rebuilds from an empty scene into ~5,100 objects and 4,700+ meshes
 - **Seven European shops** plus a 15.2 m central fir with 760+ lights, framed in an orthographic 3/4 blue-hour composition
 - **Interactive web** — drag to rotate, scroll to zoom, third-person walk mode with WASD / touch joystick and collision
+- **Enterable shops** — seven furnished interiors (cake, coffee, fruit, market, bakery, pizzeria, chapel), marked by floating gold diamonds in walk mode; progress persists in localStorage
 - **Two-tier performance path** — full version on desktop; WeChat / mobile automatically switch to a 6.2 MB lite model with shadows off and fewer lights, while keeping every interaction
 - **Bilingual UI** — the page follows your browser language; switch manually from the header or force it with `?lang=zh` / `?lang=en`
+
+## 🏪 Shop Exploration
+
+Enter **漫游 / Wander** and walk toward the gold diamonds above the shop doors:
+
+- **Desktop**: approach a door and press **E** or click the prompt
+- **Mobile**: walk close with the joystick and tap the shop prompt
+- Inside: explore the furnished room, then use **← 返回广场** (top-right) to return
+- **✕ 退出漫游** (top-left) exits walk mode from either the plaza or a shop
+- Visited shops are saved locally and shown as dimmed diamonds; each entry briefly shows the current discovery count
+
+Each interior is generated procedurally in `web/interiors.js` with its own palette, counter, shelves, products, rug, wall art, garlands, lights and Christmas tree. Interiors live in a separate off-plaza space, so the 6.2 MB lite GLB does not grow.
 
 ## 🚀 Quick Start
 
@@ -53,6 +66,7 @@ The mobile lite model is decimated from the full one (5.9M → 780K triangles / 
 ```
 christmas_town.blend     fully editable scene (Git LFS)
 renders/                 Cycles renders and previews
+preview/                 local-only screenshot previews (not deployed)
 scripts/
   lib.py                 materials / geometry / helpers
   buildings.py           seven buildings and shopfronts
@@ -65,9 +79,10 @@ web/
   index.html / styles.css / main.js   presentation and interaction
   i18n.js                             bilingual UI (auto-detect + manual switch)
   tree_fx.js / scene_fx.js            tree decorations and atmosphere (no .blend changes)
+  interiors.js                        seven enterable shop interiors, door markers, interior collision
   models/                full + lite GLB
   vendor/three/          local three.js and Draco decoder
-  assets/                cover, stills, icons
+  assets/                runtime cover, share card, favicons
 ORIGINAL_PROMPT.md       original agent prompt used to generate the scene
 ```
 

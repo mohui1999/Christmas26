@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { initTreeFx, updateTreeFx } from './tree_fx.js?v=20261123g';
-import { initSceneFx, updateSceneFx } from './scene_fx.js?v=20261123g';
+import { initTreeFx, updateTreeFx } from './tree_fx.js?v=20261123n';
+import { initSceneFx, updateSceneFx } from './scene_fx.js?v=20261123n';
+import { initInteriors } from './interiors.js?v=20261123n';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1018,6 +1019,8 @@ gltfLoader.load(LITE ? './models/christmas_town_lite.glb' : './models/christmas_
   scene.add(model);
   initTreeFx(scene, model, LITE);
   initSceneFx(scene, LITE);
+  interiors = initInteriors(scene, { lite: LITE, groundY: GROUND_Y });
+  interiors.setVisited(visitedShops);
   ground.position.y = -0.035;
   glowDisc.position.y = 0.02;
   controls.target.set(0, Math.min(8.5, Math.max(4.5, size.y * 0.34)), 0);
@@ -1063,6 +1066,15 @@ const walkObstacles = [
   { x: -13.6, z: -2.5, r: 0.85 },
   { x: -11.5, z: 11.5, r: 2.1 },
 ];
+let interiors = null;
+let insideShop = null;
+let outsideWalk = null;
+let savedFog = null;
+let nearShop = null;
+let portalLock = false;
+const visitedKey = 'christmas26.visited.v1';
+let visitedShops = new Set();
+try { const raw = JSON.parse(localStorage.getItem(visitedKey) || '[]'); if (Array.isArray(raw)) visitedShops = new Set(raw); } catch (_) {}
 const walkState = {
   mode: 'orbit', keys: new Set(), joy: { x: 0, y: 0, mag: 0 },
   heading: Math.PI, vel: new THREE.Vector3(), phase: 0,
@@ -1070,6 +1082,14 @@ const walkState = {
 };
 let orbitSaved = null;
 const walkHud = document.getElementById('walk-hud');
+const shopPrompt = document.getElementById('shop-prompt');
+const shopPromptName = document.getElementById('shop-prompt-name');
+const shopExit = document.getElementById('shop-exit');
+const shopTag = document.getElementById('shop-tag');
+const shopTagName = document.getElementById('shop-tag-name');
+const shopTagZh = document.getElementById('shop-tag-zh');
+const shopProgress = document.getElementById('shop-progress');
+const sceneFade = document.getElementById('scene-fade');
 const joystick = document.getElementById('joystick');
 const joystickKnob = document.getElementById('joystick-knob');
 let joyPointer = null;
@@ -1086,12 +1106,15 @@ function syncRotateUi() {
 }
 
 function placeWalkCamera() {
+  const inside = !!insideShop;
   const fwd = forwardFromHeading(walkState.heading);
   const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
   const target = new THREE.Vector3(wanderer.position.x, GROUND_Y + 1.0, wanderer.position.z);
-  const shoulder = stage.clientWidth < 700 ? 0.7 : 1.15;
-  const back = fwd.clone().multiplyScalar(-8.4).add(right.multiplyScalar(shoulder));
-  walkCamera.position.copy(target).add(back).add(new THREE.Vector3(0, 2.5, 0));
+  const shoulder = inside ? (stage.clientWidth < 700 ? 0.38 : 0.55) : (stage.clientWidth < 700 ? 0.7 : 1.15);
+  const dist = inside ? (stage.clientWidth < 700 ? 3.6 : 3.25) : 8.4;
+  const up = inside ? (stage.clientWidth < 700 ? 2.15 : 1.55) : 2.5;
+  const back = fwd.clone().multiplyScalar(-dist).add(right.multiplyScalar(shoulder));
+  walkCamera.position.copy(target).add(back).add(new THREE.Vector3(0, up, 0));
   walkControls.target.copy(target);
   walkControls.update();
 }
@@ -1132,10 +1155,17 @@ function enterWalk() {
   document.body.classList.remove('rail-open');
   if (walkHud) walkHud.setAttribute('aria-hidden', 'false');
   if (joystick) joystick.setAttribute('aria-hidden', 'false');
+  if (shopPrompt) shopPrompt.hidden = true;
+  if (shopExit) shopExit.hidden = true;
+  hideShopTag();
+  if (interiors) interiors.markerGroup.visible = true;
 }
 
 function exitWalk() {
   if (walkState.mode !== 'walk') return;
+  if (insideShop) { portalToken++; restoreOutside(); }
+  nearShop = null;
+  if (shopPrompt) shopPrompt.hidden = true;
   walkLookOffset = 0;
   walkLookDragY = null;
   walkState.mode = 'orbit';
@@ -1155,6 +1185,11 @@ function exitWalk() {
   walkBg.visible = false;
   controls.update();
   document.body.classList.remove('walking');
+  document.body.classList.remove('inside-shop');
+  if (interiors) interiors.markerGroup.visible = false;
+  if (shopExit) shopExit.hidden = true;
+  hideShopTag();
+  if (shopPrompt) shopPrompt.hidden = true;
   if (walkHud) walkHud.setAttribute('aria-hidden', 'true');
   if (joystick) joystick.setAttribute('aria-hidden', 'true');
 }
@@ -1162,6 +1197,145 @@ function exitWalk() {
 function toggleWalk() {
   if (walkState.mode === 'walk') exitWalk();
   else enterWalk();
+}
+
+
+let portalToken = 0;
+let shopTagTimer = null;
+
+function showShopTag() {
+  if (!shopTag) return;
+  shopTag.hidden = false;
+  shopTag.classList.add('is-on');
+  clearTimeout(shopTagTimer);
+  shopTagTimer = setTimeout(() => {
+    if (!shopTag) return;
+    shopTag.classList.remove('is-on');
+    shopTag.hidden = true;
+  }, 3800);
+}
+
+function hideShopTag() {
+  clearTimeout(shopTagTimer);
+  if (!shopTag) return;
+  shopTag.classList.remove('is-on');
+  shopTag.hidden = true;
+}
+
+function setShopTag(shop) {
+  if (!shop) return;
+  shopTagName.textContent = shop.en;
+  shopTagZh.textContent = shop.zh;
+  const n = visitedShops.size;
+  shopProgress.textContent = n >= 7 ? '全部 7 家小店已点亮' : `小店探索 ${n} / 7`;
+}
+
+function persistVisited() {
+  try { localStorage.setItem(visitedKey, JSON.stringify([...visitedShops])); } catch (_) {}
+}
+
+function restoreOutside() {
+  if (interiors) interiors.leave();
+  if (savedFog) scene.fog = savedFog;
+  savedFog = null;
+  insideShop = null;
+  document.body.classList.remove('inside-shop');
+  if (shopExit) shopExit.hidden = true;
+  hideShopTag();
+  if (shopPrompt) shopPrompt.hidden = true;
+  if (outsideWalk) {
+    wanderer.position.set(outsideWalk.x, GROUND_Y, outsideWalk.z);
+    walkState.heading = outsideWalk.heading;
+  }
+  outsideWalk = null;
+  walkState.vel.set(0, 0, 0);
+  walkState.keys.clear();
+  walkState.joy.x = 0; walkState.joy.y = 0; walkState.joy.mag = 0;
+  resetJoystick();
+  walkCamera.fov = 70;
+  walkCamera.updateProjectionMatrix();
+  walkControls.minDistance = 3.2;
+  walkControls.maxDistance = 16;
+  walkLookOffset = 0;
+  walkLookDragY = null;
+  placeWalkCamera();
+  nearShop = null;
+  portalLock = false;
+  if (sceneFade) sceneFade.classList.remove('is-on');
+}
+
+function enterShop(id) {
+  if (!interiors || walkState.mode !== 'walk' || insideShop || portalLock) return;
+  const shop = interiors.shops.find((s) => s.id === id);
+  if (!shop) return;
+  const from = { x: wanderer.position.x, z: wanderer.position.z, heading: walkState.heading };
+  const token = ++portalToken;
+  portalLock = true;
+  insideShop = id;
+  outsideWalk = from;
+  if (shopPrompt) shopPrompt.hidden = true;
+  if (sceneFade) sceneFade.classList.add('is-on');
+  visitedShops.add(id);
+  persistVisited();
+  setTimeout(() => {
+    if (token !== portalToken || insideShop !== id) return;
+    const room = interiors.enter(id);
+    if (!room) { restoreOutside(); return; }
+    wanderer.position.set(room.spawn.x, GROUND_Y, room.spawn.z);
+    walkState.heading = Math.PI;
+    walkState.vel.set(0, 0, 0);
+    walkState.keys.clear();
+    walkState.joy.x = 0; walkState.joy.y = 0; walkState.joy.mag = 0;
+    resetJoystick();
+    walkLookOffset = 0;
+    walkLookDragY = null;
+    savedFog = scene.fog;
+    scene.fog = null;
+    walkCamera.fov = stage.clientWidth < 700 ? 82 : 58;
+    walkCamera.updateProjectionMatrix();
+    walkControls.minDistance = 1.6;
+    walkControls.maxDistance = stage.clientWidth < 700 ? 7.0 : 5.0;
+    placeWalkCamera();
+    document.body.classList.add('inside-shop');
+    if (shopExit) shopExit.hidden = false;
+    setShopTag(shop);
+    showShopTag();
+    interiors.setVisited(visitedShops);
+    if (sceneFade) sceneFade.classList.remove('is-on');
+    portalLock = false;
+  }, 170);
+}
+
+function leaveShop() {
+  if (!insideShop || portalLock) return;
+  const token = ++portalToken;
+  portalLock = true;
+  if (sceneFade) sceneFade.classList.add('is-on');
+  setTimeout(() => {
+    if (token !== portalToken) return;
+    restoreOutside();
+  }, 170);
+}
+
+function updateShopUi() {
+  if (!interiors) return;
+  if (walkState.mode !== 'walk' || insideShop) {
+    if (shopPrompt) shopPrompt.hidden = true;
+    return;
+  }
+  const near = interiors.nearest(wanderer.position);
+  if (!near) {
+    nearShop = null;
+    if (shopPrompt) shopPrompt.hidden = true;
+    return;
+  }
+  if (nearShop !== near) {
+    nearShop = near;
+    if (shopPromptName) shopPromptName.textContent = near.en;
+    const sub = shopPrompt.querySelector('.shop-prompt-copy small');
+    if (sub) sub.textContent = '点击进入 · 探索店内';
+  }
+  if (shopPrompt) shopPrompt.hidden = false;
 }
 
 function resetWalkCamera() {
@@ -1230,39 +1404,43 @@ function updateWalk(dt, t) {
 
   const old = wanderer.position.clone();
   const next = old.clone().addScaledVector(walkState.vel, dt);
-  let r = Math.hypot(next.x, next.z);
-  if (r < WALK_MIN_R) {
-    const s = WALK_MIN_R / Math.max(r, 0.001);
-    next.x *= s; next.z *= s;
-  } else if (r > WALK_MAX_R) {
-    const s = WALK_MAX_R / r;
-    next.x *= s; next.z *= s;
-  }
-  for (const o of walkObstacles) {
-    const dx = next.x - o.x;
-    const dz = next.z - o.z;
-    const d = Math.hypot(dx, dz);
-    if (d < o.r) {
-      const nx = d > 0.0001 ? dx / d : 0;
-      const nz = d > 0.0001 ? dz / d : 1;
-      next.x = o.x + nx * o.r;
-      next.z = o.z + nz * o.r;
+  if (insideShop) {
+    interiors.collide(next);
+  } else {
+    let r = Math.hypot(next.x, next.z);
+    if (r < WALK_MIN_R) {
+      const s = WALK_MIN_R / Math.max(r, 0.001);
+      next.x *= s; next.z *= s;
+    } else if (r > WALK_MAX_R) {
+      const s = WALK_MAX_R / r;
+      next.x *= s; next.z *= s;
     }
-  }
-  for (const b of walkBoxes) {
-    const dx = next.x - b.x;
-    const dz = next.z - b.z;
-    if (Math.abs(dx) < b.hx && Math.abs(dz) < b.hz) {
-      const px = b.hx - Math.abs(dx);
-      const pz = b.hz - Math.abs(dz);
-      if (px < pz) next.x = b.x + Math.sign(dx || 1) * (b.hx + 0.05);
-      else next.z = b.z + Math.sign(dz || 1) * (b.hz + 0.05);
+    for (const o of walkObstacles) {
+      const dx = next.x - o.x;
+      const dz = next.z - o.z;
+      const d = Math.hypot(dx, dz);
+      if (d < o.r) {
+        const nx = d > 0.0001 ? dx / d : 0;
+        const nz = d > 0.0001 ? dz / d : 1;
+        next.x = o.x + nx * o.r;
+        next.z = o.z + nz * o.r;
+      }
     }
-  }
-  r = Math.hypot(next.x, next.z);
-  if (r > WALK_MAX_R) {
-    const s = WALK_MAX_R / r;
-    next.x *= s; next.z *= s;
+    for (const b of walkBoxes) {
+      const dx = next.x - b.x;
+      const dz = next.z - b.z;
+      if (Math.abs(dx) < b.hx && Math.abs(dz) < b.hz) {
+        const px = b.hx - Math.abs(dx);
+        const pz = b.hz - Math.abs(dz);
+        if (px < pz) next.x = b.x + Math.sign(dx || 1) * (b.hx + 0.05);
+        else next.z = b.z + Math.sign(dz || 1) * (b.hz + 0.05);
+      }
+    }
+    r = Math.hypot(next.x, next.z);
+    if (r > WALK_MAX_R) {
+      const s = WALK_MAX_R / r;
+      next.x *= s; next.z *= s;
+    }
   }
 
   wanderer.position.x = next.x;
@@ -1344,7 +1522,14 @@ renderer.setAnimationLoop(() => {
 
   if (walkState.mode === 'walk') {
     updateWalk(dt, t);
+    updateShopUi();
     walkControls.update();
+    if (insideShop && interiors && interiors.active) {
+      const b = interiors.active.bounds;
+      walkCamera.position.x = Math.min(b.maxX + 0.1, Math.max(b.minX - 0.1, walkCamera.position.x));
+      walkCamera.position.z = Math.min(b.maxZ + 0.25, Math.max(b.minZ - 0.1, walkCamera.position.z));
+      walkCamera.position.y = Math.min(GROUND_Y + 3.85, walkCamera.position.y);
+    }
     if (walkCamera.position.y < GROUND_Y + 0.55) {
       walkCamera.position.y = GROUND_Y + 0.55;
     }
@@ -1354,6 +1539,7 @@ renderer.setAnimationLoop(() => {
     controls.update();
     updateOrbitIdle(dt, t);
   }
+  if (interiors) interiors.update(dt, t);
   updateTrail(dt);
   updateHeadGlow(walkState.mode === 'walk' ? walkCamera : camera);
   updateTreeFx(t, walkState.mode === 'walk' ? walkCamera : camera);
@@ -1413,6 +1599,8 @@ document.addEventListener('click', (e) => {
   else if (action === 'info') toggleRail();
   else if (action === 'fullscreen') toggleFullscreen();
   else if (action === 'walk') toggleWalk();
+  else if (action === 'enter-shop') { if (nearShop && !insideShop) enterShop(nearShop.id); }
+  else if (action === 'leave-shop') leaveShop();
 });
 if (errorBtn) errorBtn.addEventListener('click', openStill);
 lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeStill(); });
@@ -1428,7 +1616,11 @@ document.addEventListener('keydown', (e) => {
       walkState.keys.add(e.code);
       return;
     }
-    if (e.key === 'Escape') { exitWalk(); return; }
+    if (e.code === 'KeyE' || e.code === 'Enter') {
+      if (!insideShop && nearShop) { enterShop(nearShop.id); e.preventDefault(); }
+      return;
+    }
+    if (e.key === 'Escape') { if (insideShop) leaveShop(); else exitWalk(); return; }
     return;
   }
   if (e.key === 'Escape') {
@@ -1508,7 +1700,7 @@ if (joystick) {
   window.addEventListener('pointercancel', end);
 }
 
-window.__town = { THREE, walkState, wanderer, walkCamera, walkControls, controls, camera, get model() { return model; }, get walkLookOffset() { return walkLookOffset; }, enterWalk, exitWalk, trailGeo, trailAge, trailPos, trailMat, trailPoints, trailPool };
+window.__town = { THREE, walkState, wanderer, walkCamera, walkControls, controls, camera, get model() { return model; }, get walkLookOffset() { return walkLookOffset; }, get interiors() { return interiors; }, get insideShop() { return insideShop; }, get visitedShops() { return visitedShops; }, enterShop, leaveShop, enterWalk, exitWalk, trailGeo, trailAge, trailPos, trailMat, trailPoints, trailPool };
 controls.addEventListener('start', () => {
   if (autoRotate) {
     autoRotate = false;

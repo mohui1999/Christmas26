@@ -1,7 +1,7 @@
 // 轻量静帧模式：不创建 WebGL / 不加载 52MB GLB，专供微信与移动端 WebView。
 const isMobile = window.matchMedia('(max-width: 900px)').matches;
 const poster = document.getElementById('stage-poster');
-poster.src = isMobile ? './assets/mobile_final.png' : './assets/hero.png';
+poster.src = isMobile ? './assets/mobile-poster.jpg' : './assets/hero.png';
 poster.alt = window.I18N ? window.I18N.t('still.alt') : '梦幻圣诞小镇最终渲染静帧';
 
 const loader = document.getElementById('loader');

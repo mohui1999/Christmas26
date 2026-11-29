@@ -53,6 +53,7 @@ gltf-transform draco /tmp/simp.glb web/models/christmas_town_lite.glb
 ```
 christmas_town.blend     完整可编辑场景（Git LFS）
 renders/                 Cycles 渲染成片与预览
+preview/                本地预览截图（不随 Web 部署）
 scripts/
   lib.py                 材质 / 几何 / 工具函数
   buildings.py           七栋建筑与店面
@@ -65,9 +66,10 @@ web/
   index.html / styles.css / main.js   展示页与交互
   i18n.js                            中英双语（自动判断 + 手动切换）
   tree_fx.js / scene_fx.js            树饰与场景氛围增强（不改动 .blend）
+  interiors.js                        七间可进入店铺的室内、门口标记与室内碰撞
   models/                完整版 + 轻量版 GLB
   vendor/three/          本地 three.js 与 Draco 解码器
-  assets/                封面、静帧、图标
+  assets/                运行时封面、分享卡、图标
 ORIGINAL_PROMPT.md       生成场景的原始 agent 提示词
 ```
 
