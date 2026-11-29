@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHOP_APPROACH } from './walk.js?v=20261129a';
 
 const ROOM_W = 10;
 const ROOM_D = 8;
@@ -8,25 +9,25 @@ const ROOM_STEP = 30;
 
 const SHOPS = [
   { id: 'cake', en: 'CAKE SHOP', zh: '圣诞蛋糕店', theme: 'cake',
-    door: [16.60, 9.06], entrance: [15.56, 10.02],
+    door: SHOP_APPROACH.cake.door, entrance: SHOP_APPROACH.cake.entrance,
     wall: 0xe8c7c3, trim: 0xf6eee4, accent: 0xd98f92, floor: 'checker-pink' },
   { id: 'coffee', en: 'COFFEE', zh: '街角咖啡', theme: 'coffee',
-    door: [-13.58, -4.92], entrance: [-12.44, -2.47],
+    door: SHOP_APPROACH.coffee.door, entrance: SHOP_APPROACH.coffee.entrance,
     wall: 0x6b7562, trim: 0xd8c7a8, accent: 0xb07a4a, floor: 'wood-dark' },
   { id: 'fruit', en: 'FRESH FRUITS', zh: '水果店', theme: 'fruit',
-    door: [-19.29, 5.33], entrance: [-17.62, 7.31],
+    door: SHOP_APPROACH.fruit.door, entrance: SHOP_APPROACH.fruit.entrance,
     wall: 0xd9d0a5, trim: 0x8a663c, accent: 0x4b5c35, floor: 'wood-warm' },
   { id: 'market', en: 'MINI MARKET', zh: '便利店', theme: 'market',
-    door: [-2.20, -10.99], entrance: [-2.27, -9.60],
+    door: SHOP_APPROACH.market.door, entrance: SHOP_APPROACH.market.entrance,
     wall: 0xccd4d7, trim: 0xf0e7d8, accent: 0x7c8b93, floor: 'tile' },
   { id: 'bakery', en: 'BAKERY', zh: '手工面包', theme: 'bakery',
-    door: [3.53, -11.72], entrance: [3.61, -10.32],
+    door: SHOP_APPROACH.bakery.door, entrance: SHOP_APPROACH.bakery.entrance,
     wall: 0xd7b184, trim: 0xf2e6d6, accent: 0xb07a4a, floor: 'wood-warm' },
   { id: 'pizza', en: 'PIZZERIA', zh: '意大利披萨店', theme: 'pizza',
-    door: [15.03, -2.09], entrance: [12.20, -0.30],
+    door: SHOP_APPROACH.pizza.door, entrance: SHOP_APPROACH.pizza.entrance,
     wall: 0x8f4b3e, trim: 0xf0e4d2, accent: 0xa8322f, floor: 'checker-red' },
   { id: 'chapel', en: 'CHAPEL', zh: '圣诞小教堂', theme: 'chapel',
-    door: [15.19, -10.41], entrance: [15.09, -9.00],
+    door: SHOP_APPROACH.chapel.door, entrance: SHOP_APPROACH.chapel.entrance,
     wall: 0xb9c3cc, trim: 0xd8c7a8, accent: 0x3c5a78, floor: 'stone' },
 ];
 
